@@ -123,8 +123,6 @@ document.querySelector('#testReminder').addEventListener('click', async () => {
   }
   if (response.shown) {
     showSaved('System notification sent · preview shown here');
-  } else if (response.reason === 'webpage-required') {
-    showSaved('Open a webpage to send the system notification');
   } else {
     permissionWarning.hidden = false;
     showSaved('Preview shown here · system notifications are blocked');

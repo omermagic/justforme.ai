@@ -6,14 +6,15 @@
   "description": "Learn European Portuguese for free with friendly daily reminders and quick, focused three-minute missions.",
   "permissions": [
     "alarms",
+    "declarativeContent",
     "notifications",
-    "storage",
-    "tabs"
+    "storage"
   ],
   "background": {
     "service_worker": "service-worker.js"
   },
   "action": {
+    "default_state": "disabled",
     "default_title": "Palavra Quest daily practice",
     "default_popup": "popup.html",
     "default_icon": {

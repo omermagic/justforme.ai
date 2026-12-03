@@ -2,6 +2,7 @@
 
 const ALARM_NAME = 'palavra-quest-daily-reminder';
 const NOTIFICATION_ID = 'palavra-quest-daily';
+const WEB_PAGE_RULE_ID = 'palavra-quest-web-pages';
 const QUEST_URL = 'https://justforme.ai/learn/portuguese/?from=chrome-extension';
 const MAX_ON_TIME_DELAY_MS = 60 * 1000;
 const QUIET_ICONS = Object.freeze({
@@ -154,24 +155,31 @@ async function initialize() {
   await updateBadge();
 }
 
+async function configureWebPageAction() {
+  const pageChanged = chrome.declarativeContent.onPageChanged;
+  await new Promise((resolve, reject) => {
+    pageChanged.removeRules([WEB_PAGE_RULE_ID], () => {
+      if (chrome.runtime.lastError) reject(chrome.runtime.lastError);
+      else resolve();
+    });
+  });
+  await new Promise((resolve, reject) => {
+    pageChanged.addRules([{
+      id: WEB_PAGE_RULE_ID,
+      conditions: [new chrome.declarativeContent.PageStateMatcher({
+        pageUrl: { schemes: ['http', 'https'] }
+      })],
+      actions: [new chrome.declarativeContent.ShowAction()]
+    }], () => {
+      if (chrome.runtime.lastError) reject(chrome.runtime.lastError);
+      else resolve();
+    });
+  });
+}
+
 async function openQuest() {
   await chrome.tabs.create({ url: QUEST_URL });
   await chrome.notifications.clear(NOTIFICATION_ID);
-}
-
-function isWebPageUrl(url) {
-  try {
-    const protocol = new URL(url).protocol;
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-async function activeWebPage() {
-  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!activeTab || !isWebPageUrl(activeTab.url || activeTab.pendingUrl || '')) return null;
-  return activeTab;
 }
 
 async function openReminderPopup() {
@@ -192,10 +200,12 @@ async function showDailyReminder(alarm) {
   const scheduledTime = Number(alarm?.scheduledTime) || Date.now();
   const manuallyArmed = model.forceReminderAt > 0 && Math.abs(model.forceReminderAt - scheduledTime) < 60000;
   if (!model.settings.enabled || (!manuallyArmed && (completed || model.lastReminderDate === model.todayDate))) return false;
-  // Do not interrupt Chrome-owned pages (new tab, extensions, settings), local
-  // files, or a browser window with no real page. The toolbar popup must be
-  // anchored over a normal webpage rather than replaced by a standalone window.
-  if (!await activeWebPage()) {
+
+  // The action is enabled declaratively only on http(s) pages. Opening its
+  // popup therefore doubles as a privacy-preserving webpage check: no tab URL
+  // access, broad host access, or standalone reminder window is needed.
+  const popupOpened = await openReminderPopup();
+  if (!popupOpened) {
     await chrome.storage.local.set({
       missedReminderAt: completed ? model.missedReminderAt : scheduledTime,
       lastAlarmFiredAt: Date.now(),
@@ -204,7 +214,6 @@ async function showDailyReminder(alarm) {
     return false;
   }
 
-  const popupOpened = await openReminderPopup();
   let notificationShown = false;
   if (await notificationPermission() === 'granted') {
     try {
@@ -296,9 +305,6 @@ async function handleMessage(message) {
   if (message.type === 'test-reminder') {
     const permission = await notificationPermission();
     if (permission !== 'granted') return { ok: true, shown: false, permission };
-    if (!await activeWebPage()) {
-      return { ok: true, shown: false, permission, reason: 'webpage-required' };
-    }
     await chrome.notifications.create(NOTIFICATION_ID, {
       type: 'basic',
       iconUrl: 'icons/icon128.png',
@@ -312,7 +318,12 @@ async function handleMessage(message) {
   return { ok: false };
 }
 
-chrome.runtime.onInstalled.addListener(() => void initialize());
+chrome.runtime.onInstalled.addListener(() => {
+  void (async () => {
+    await configureWebPageAction();
+    await initialize();
+  })();
+});
 chrome.runtime.onStartup.addListener(() => void initialize());
 
 chrome.alarms.onAlarm.addListener(alarm => {
