@@ -159,30 +159,30 @@ async function openQuest() {
   await chrome.notifications.clear(NOTIFICATION_ID);
 }
 
-async function openReminderWindow() {
+function isWebPageUrl(url) {
   try {
-    await chrome.windows.create({
-      url: chrome.runtime.getURL('reminder.html'),
-      type: 'popup',
-      width: 420,
-      height: 570,
-      focused: true
-    });
-    return true;
+    const protocol = new URL(url).protocol;
+    return protocol === 'http:' || protocol === 'https:';
   } catch {
     return false;
   }
 }
 
+async function activeWebPage() {
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!activeTab || !isWebPageUrl(activeTab.url || activeTab.pendingUrl || '')) return null;
+  return activeTab;
+}
+
 async function openReminderPopup() {
-  if (typeof chrome.action.openPopup !== 'function') return openReminderWindow();
+  if (typeof chrome.action.openPopup !== 'function') return false;
   try {
     await chrome.action.setPopup({ popup: 'reminder.html' });
     await chrome.action.openPopup();
     return true;
   } catch {
     await chrome.action.setPopup({ popup: 'popup.html' });
-    return openReminderWindow();
+    return false;
   }
 }
 
@@ -192,6 +192,17 @@ async function showDailyReminder(alarm) {
   const scheduledTime = Number(alarm?.scheduledTime) || Date.now();
   const manuallyArmed = model.forceReminderAt > 0 && Math.abs(model.forceReminderAt - scheduledTime) < 60000;
   if (!model.settings.enabled || (!manuallyArmed && (completed || model.lastReminderDate === model.todayDate))) return false;
+  // Do not interrupt Chrome-owned pages (new tab, extensions, settings), local
+  // files, or a browser window with no real page. The toolbar popup must be
+  // anchored over a normal webpage rather than replaced by a standalone window.
+  if (!await activeWebPage()) {
+    await chrome.storage.local.set({
+      missedReminderAt: completed ? model.missedReminderAt : scheduledTime,
+      lastAlarmFiredAt: Date.now(),
+      forceReminderAt: 0
+    });
+    return false;
+  }
 
   const popupOpened = await openReminderPopup();
   let notificationShown = false;
@@ -285,6 +296,9 @@ async function handleMessage(message) {
   if (message.type === 'test-reminder') {
     const permission = await notificationPermission();
     if (permission !== 'granted') return { ok: true, shown: false, permission };
+    if (!await activeWebPage()) {
+      return { ok: true, shown: false, permission, reason: 'webpage-required' };
+    }
     await chrome.notifications.create(NOTIFICATION_ID, {
       type: 'basic',
       iconUrl: 'icons/icon128.png',

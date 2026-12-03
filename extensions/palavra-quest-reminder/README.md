@@ -8,12 +8,13 @@ A small Manifest V3 Chrome extension that reminds the learner once per day to co
 - Fires within five seconds when the current minute is selected for testing.
 - Skips late alarms instead of interrupting the learner after Chrome or the computer wakes.
 - Changes the toolbar icon to **GO** when a reminder was missed, and returns it to quiet after three minutes of practice.
-- Opens the small extension popup, with a focused window fallback for Chrome versions older than 127.
+- Shows reminders only while a normal web page (`http://` or `https://`) is active.
+- Opens the small toolbar popup over that page and never creates a standalone reminder window.
 - Opens the existing Palavra Quest website, so vocabulary progress remains in the website’s local storage.
 - Receives today’s active-practice time from the website.
 - Suppresses the reminder after three active minutes have been completed that day.
 - Always shows an in-popup notification preview and reports when operating-system notifications are blocked.
-- Uses only `alarms`, `notifications`, `storage`, and access to the Palavra Quest page.
+- Uses only `alarms`, `notifications`, `storage`, `tabs`, and access to the Palavra Quest page.
 
 ## Test locally
 
